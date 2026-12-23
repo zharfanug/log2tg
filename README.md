@@ -57,7 +57,7 @@ log2tg -x -f FILE -k TOKEN -c CHAT [settings]
 | Setting | Description |
 |---|---|
 | `-f FILE` | Log file, or a glob pattern in quotes, e.g. `'/var/log/app/*.log'` |
-| `-k TOKEN` | Bot token from [@BotFather](https://t.me/BotFather). `-k -` reads it from stdin, which keeps it out of your shell history |
+| `-k TOKEN` | Bot token from [@BotFather](https://t.me/BotFather). `-k -` reads it from stdin, which keeps it out of `ps` and your shell history |
 | `-c CHAT` | Chat id (e.g. `-1001234567890`) or `@channelname` |
 | `-b INTERVAL` | Collect lines and send them together, every `INTERVAL`: a number with an optional `s`, `m`, `h` or `d`. Default: send at once |
 | `-t FORMAT` | Start each line with the time, in this `strftime` format, e.g. `'%Y-%m-%d %H:%M:%S'` |
@@ -90,7 +90,7 @@ sudo loginctl enable-linger $USER
 
 ```sh
 # try it in the foreground first
-log2tg -x -f /var/log/app.log -k 123456:ABC-your-token -c -1001234567890
+log2tg -x -f /var/log/app.log -k - -c -1001234567890 < token.txt
 
 # a service; the token comes from a file instead of the command line
 sudo log2tg add app -f /var/log/app.log -k - -c -1001234567890 < token.txt

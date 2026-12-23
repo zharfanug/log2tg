@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.1 - 2026-12-24
+
+### Changed
+- Help and README examples pass the bot token with `-k -` (read from stdin), so it doesn't show up in `ps` or your shell history. `-k TOKEN` still works.
+- Logging to a file (`LOG_TO_FILE=true`) now needs `LOG_FILE` too; there's no default file in `/tmp` any more.
+
 ## v1.0.0 - 2026-12-05
 
 Rewrite. Services from earlier versions are not migrated: remove them with

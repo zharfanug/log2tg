@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# log2tg v1.0.0 - https://github.com/zharfanug/log2tg
+# log2tg v1.0.1 - https://github.com/zharfanug/log2tg
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 TOOL_NAME=log2tg
 TOOL_REPO=zharfanug/log2tg
-TOOL_VERSION=1.0.0
+TOOL_VERSION=1.0.1
 
 # Logging and colors.
 
-LOG_FILE=${LOG_FILE:-/tmp/${TOOL_NAME}.log}
+# Copy log lines to LOG_FILE when LOG_TO_FILE=true (units of the old diskmon
+# set both). No default file: a fixed name in /tmp could be a planted link.
+LOG_FILE=${LOG_FILE:-}
 LOG_TO_FILE=${LOG_TO_FILE:-false}
 
 # shellcheck disable=SC2034
@@ -36,7 +38,7 @@ log_format() {
     *)     printf '%s\n' "$_zn_msg" ;;
   esac
 
-  if [ "$LOG_TO_FILE" = "true" ]; then
+  if [ "$LOG_TO_FILE" = "true" ] && [ -n "$LOG_FILE" ]; then
     printf '%s\n' "$_zn_msg" >>"$LOG_FILE"
   fi
 }
@@ -254,9 +256,12 @@ zn_install_files() {
   trap - EXIT INT TERM
 }
 
-# zn_install: fresh install from install.sh (always the newest code).
+# zn_install: fresh install from install.sh (always the newest code). The
+# installed copy then runs its own setup (tool_post_install), if it has any.
 zn_install() {
   zn_install_files
+  _zn_bin="$(zn_default_prefix)/bin/$TOOL_NAME"
+  "$_zn_bin" --post-install || die "Setup failed, fix the problem and run: $_zn_bin --post-install"
   is_root || zn_path_hint "$(zn_default_prefix)/bin"
 }
 
@@ -343,6 +348,15 @@ zn_post_update() {
   log "Updated to v$TOOL_VERSION"
 }
 
+# zn_post_install: runs in the installed copy right after install.sh put it
+# in place. Tools can define tool_post_install for setup (settings files,
+# hooks outside $PREFIX).
+zn_post_install() {
+  if command -v tool_post_install >/dev/null 2>&1; then
+    tool_post_install
+  fi
+}
+
 # Options every tool shares. Each tool defines show_help and calls
 # zn_common_opt "$@" before parsing its own arguments.
 
@@ -366,6 +380,11 @@ zn_common_opt() {
       ;;
     -U)
       zn_self_update
+      exit $?
+      ;;
+    --post-install)
+      # Internal, not in help: run by install.sh after installing.
+      zn_post_install
       exit $?
       ;;
     --post-update)
@@ -400,7 +419,7 @@ zn_require_python() {
 # -I: ignore PYTHON* variables, user site-packages and the current folder.
 zn_py_exec() {
   exec python3 -I -u - "$@" <<'ZN_PY_EOF'
-# log2tg v1.0.0 - https://github.com/zharfanug/log2tg
+# log2tg v1.0.1 - https://github.com/zharfanug/log2tg
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import errno
@@ -829,7 +848,7 @@ class ZnQueue:
         return {'items': self.items, 'dropped': self.dropped}
 
 
-# HTTP POST with urllib (no third-party packages). Honors https_proxy etc.
+# HTTP with urllib (no third-party packages). Honors https_proxy etc.
 
 def zn_post_form(url, fields, timeout=15):
     """POST form fields. Returns (status, parsed JSON or None, error text).
@@ -855,6 +874,30 @@ def zn_post_form(url, fields, timeout=15):
     except ValueError:
         doc = None
     return status, doc, '' if doc is not None else body[:200].decode('utf-8', 'replace')
+
+def zn_get(url, timeout=15, max_bytes=256 << 20, headers=None):
+    """GET url. Returns (status, body bytes, error text); status is None
+    when no HTTP response came back. A body over max_bytes is an error."""
+    req = urllib.request.Request(url, method='GET')
+    req.add_header('User-Agent', 'zn-tools')
+    for k, v in (headers or {}).items():
+        req.add_header(k, v)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            status, body = resp.status, resp.read(max_bytes + 1)
+    except urllib.error.HTTPError as exc:
+        try:
+            body = exc.read(4096)
+        except (OSError, http.client.HTTPException):
+            body = b''
+        return exc.code, body, 'HTTP %s' % exc.code
+    except urllib.error.URLError as exc:
+        return None, b'', str(exc.reason)
+    except (OSError, socket.timeout, http.client.HTTPException, ValueError) as exc:
+        return None, b'', str(exc) or exc.__class__.__name__
+    if len(body) > max_bytes:
+        return status, b'', 'response larger than %d bytes' % max_bytes
+    return status, body, ''
 
 
 # log2tg: forward new lines of log files to a Telegram chat.
@@ -1166,7 +1209,8 @@ Commands:
 
 Settings:
   -f FILE       Log file, or a quoted glob pattern ("/var/log/app/*.log")
-  -k TOKEN      Bot token from @BotFather; '-k -' reads it from stdin
+  -k TOKEN      Bot token from @BotFather; '-k -' reads it from stdin,
+                which keeps it out of ps and your shell history
   -c CHAT       Chat id (e.g. -1001234567890) or @channelname
   -b INTERVAL   Collect lines and send them together every INTERVAL: a
                 number with optional s, m, h or d (default: send at once)
@@ -1186,8 +1230,8 @@ Options:
 $(zn_help_common)
 
 Examples:
-  $TOOL_NAME -x -f /var/log/app.log -k 123:ABC -c -1001234567890
-  $TOOL_NAME add app -f /var/log/app.log -k 123:ABC -c -1001234567890 -e DEBUG
+  $TOOL_NAME -x -f /var/log/app.log -k - -c -1001234567890 <token.txt
+  $TOOL_NAME add app -f /var/log/app.log -k - -c -1001234567890 -e DEBUG <token.txt
   $TOOL_NAME add web -f '/var/log/nginx/*error.log' -k - -c @mychannel <token.txt
   $TOOL_NAME ls
   $TOOL_NAME rm app
